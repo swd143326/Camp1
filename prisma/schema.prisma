@@ -1,0 +1,272 @@
+// ==========================================================================
+// نظام الحجز والأسعار - هيكل قاعدة البيانات (Prisma Schema)
+// Database: PostgreSQL
+// ==========================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --------------------------------------------------------------------------
+// 1) إعدادات النظام العامة (Singleton Settings)
+// --------------------------------------------------------------------------
+model Settings {
+  id Int @id @default(1)
+
+  weekdayPrice Decimal @db.Decimal(10, 2)
+  fridayPrice  Decimal @db.Decimal(10, 2)
+
+  weekendDays Int[] @default([5])
+
+  insurancePercentage Decimal @db.Decimal(5, 2) @default(10.00)
+
+  checkInTime  String @default("15:00")
+  checkOutTime String @default("11:00")
+
+  pendingHoldMinutes Int @default(20)
+
+  depositPercentage Decimal @db.Decimal(5, 2) @default(33.00)
+
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+// --------------------------------------------------------------------------
+// 2) تسعير مخصص لتاريخ معين (Calendar Override)
+// --------------------------------------------------------------------------
+model PriceOverride {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  price     Decimal  @db.Decimal(10, 2)
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@index([date])
+}
+
+// --------------------------------------------------------------------------
+// 2.b) الخصومات على أيام محددة (Discounts)
+// --------------------------------------------------------------------------
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+model Discount {
+  id        String       @id @default(cuid())
+  date      DateTime     @unique @db.Date
+  type      DiscountType
+  value     Decimal      @db.Decimal(10, 2)
+  note      String?
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  createdBy String?
+
+  @@index([date])
+}
+
+// --------------------------------------------------------------------------
+// 3) حالة الحجز
+// --------------------------------------------------------------------------
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+// --------------------------------------------------------------------------
+// 3.b) مصدر الحجز
+// --------------------------------------------------------------------------
+enum BookingSource {
+  ONLINE
+  MANUAL
+}
+
+// --------------------------------------------------------------------------
+// 4) الحجوزات
+// --------------------------------------------------------------------------
+model Booking {
+  id String @id @default(cuid())
+
+  date DateTime @db.Date
+
+  status BookingStatus @default(PENDING)
+  source BookingSource @default(ONLINE)
+
+  createdByAdmin  String?
+  manualNote      String?
+
+  customerName  String
+  customerPhone String
+  customerEmail String?
+
+  nightGrossPrice     Decimal @db.Decimal(10, 2)
+  discountAmount      Decimal @db.Decimal(10, 2) @default(0)
+  nightNetPrice       Decimal @db.Decimal(10, 2)
+
+  depositPercentage   Decimal @db.Decimal(5, 2)
+  depositAmount       Decimal @db.Decimal(10, 2)
+  remainingOnArrival  Decimal @db.Decimal(10, 2)
+
+  addonsTotal         Decimal @db.Decimal(10, 2) @default(0)
+
+  insurancePercentage Decimal @db.Decimal(5, 2)
+  insuranceAmount     Decimal @db.Decimal(10, 2)
+
+  electronicTotal     Decimal @db.Decimal(10, 2)
+
+  tapChargeId String? @unique
+  tapStatus   String?
+
+  expiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments Payment[]
+  addOns   BookingAddOn[]
+
+  @@index([date])
+  @@index([status])
+}
+
+// --------------------------------------------------------------------------
+// 4.b) الخدمات الإضافية
+// --------------------------------------------------------------------------
+model AddOn {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  imageUrl    String?
+  price       Decimal  @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  bookingAddOns BookingAddOn[]
+}
+
+model BookingAddOn {
+  id        String  @id @default(cuid())
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id])
+  addOnId   String
+  addOn     AddOn   @relation(fields: [addOnId], references: [id])
+
+  nameSnapshot      String
+  unitPriceSnapshot Decimal @db.Decimal(10, 2)
+  quantity          Int
+  lineTotal         Decimal @db.Decimal(10, 2)
+
+  @@index([bookingId])
+}
+
+// --------------------------------------------------------------------------
+// 5) سجل عمليات الدفع
+// --------------------------------------------------------------------------
+model Payment {
+  id        String   @id @default(cuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+
+  tapChargeId String
+  amount      Decimal @db.Decimal(10, 2)
+  currency    String  @default("SAR")
+  status      String
+  rawPayload  Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([bookingId])
+  @@index([tapChargeId])
+}
+
+// --------------------------------------------------------------------------
+// 6) حسابات لوحة التحكم
+// --------------------------------------------------------------------------
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         String   @default("ADMIN")
+  createdAt    DateTime @default(now())
+}
+
+// --------------------------------------------------------------------------
+// 7) إدارة المحتوى (CMS)
+// --------------------------------------------------------------------------
+model SiteContent {
+  id Int @id @default(1)
+
+  logoUrl      String?
+  heroTitle    String  @default("وهاد - مخيمك البرّي في قلب الطبيعة")
+  heroSubtitle String  @default("تجربة تخييم أصيلة بين الجبال والرمال")
+  heroImageUrl String?
+  ctaText      String  @default("احجز الآن")
+
+  locationMapEmbedUrl String?
+  locationAddressText String?
+
+  cancellationPolicy String @db.Text @default("")
+  generalPolicyNotes String @db.Text @default("")
+
+  whatsappNumber String @default("")
+  contactEmail   String?
+
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+model GalleryImage {
+  id        String   @id @default(cuid())
+  imageUrl  String
+  altText   String?
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Amenity {
+  id        String  @id @default(cuid())
+  title     String
+  icon      String
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+}
+
+model Faq {
+  id        String  @id @default(cuid())
+  question  String
+  answer    String  @db.Text
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+}
+
+// --------------------------------------------------------------------------
+// 8) قوالب البريد الإلكتروني
+// --------------------------------------------------------------------------
+enum EmailTemplateKey {
+  BOOKING_CONFIRMATION
+  BOOKING_CANCELLATION
+  ADMIN_NEW_BOOKING_ALERT
+}
+
+model EmailTemplate {
+  id        String           @id @default(cuid())
+  key       EmailTemplateKey @unique
+  subject   String
+  bodyHtml  String           @db.Text
+  isActive  Boolean          @default(true)
+  updatedAt DateTime         @updatedAt
+  updatedBy String?
+}
