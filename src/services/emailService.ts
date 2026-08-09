@@ -76,4 +76,24 @@ export async function sendBookingCancellationEmail(
   booking: Booking & { addOns: BookingAddOn[] }
 ) {
   const template = await getActiveTemplate("BOOKING_CANCELLATION");
-  if (!template
+  if (!template || !booking.customerEmail) return;
+
+  const variables = bookingToVariables(booking);
+  const subject = renderTemplate(template.subject, variables);
+  const html = renderTemplate(template.bodyHtml, variables);
+
+  await sendMail(booking.customerEmail, subject, html);
+}
+
+export async function sendAdminNewBookingAlertEmail(
+  booking: Booking & { addOns: BookingAddOn[] }
+) {
+  const template = await getActiveTemplate("ADMIN_NEW_BOOKING_ALERT");
+  if (!template || !env.ADMIN_ALERT_EMAIL) return;
+
+  const variables = bookingToVariables(booking);
+  const subject = renderTemplate(template.subject, variables);
+  const html = renderTemplate(template.bodyHtml, variables);
+
+  await sendMail(env.ADMIN_ALERT_EMAIL, subject, html);
+}
